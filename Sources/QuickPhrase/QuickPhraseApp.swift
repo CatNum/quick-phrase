@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
     private var visibleWindowObserver: NSObjectProtocol?
+    private var activatedApplicationObserver: NSObjectProtocol?
     private var targetApplication: NSRunningApplication?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -38,6 +39,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.configure(window: window)
             }
         }
+        activatedApplicationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard
+                let application = notification.userInfo?[
+                    NSWorkspace.applicationUserInfoKey
+                ] as? NSRunningApplication,
+                application.processIdentifier != ProcessInfo.processInfo.processIdentifier
+            else {
+                return
+            }
+            Task { @MainActor [weak self] in
+                self?.targetApplication = application
+            }
+        }
         NSApp.windows.forEach(configure(window:))
         registerGlobalShortcut()
     }
@@ -45,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         if let visibleWindowObserver {
             NotificationCenter.default.removeObserver(visibleWindowObserver)
+        }
+        if let activatedApplicationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activatedApplicationObserver)
         }
         if let hotKeyRef {
             UnregisterEventHotKey(hotKeyRef)
@@ -55,6 +76,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     fileprivate func showMainWindow() {
+        if let activeApplication = NSWorkspace.shared.frontmostApplication,
+           activeApplication.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            targetApplication = activeApplication
+        }
         guard let window = NSApp.windows.first else {
             return
         }
@@ -62,21 +87,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.orderOut(nil)
             return
         }
-        if let activeApplication = NSWorkspace.shared.frontmostApplication,
-           activeApplication != NSRunningApplication.current {
-            targetApplication = activeApplication
-        }
         UserDefaults.standard.set(true, forKey: "compactMode")
         configure(window: window)
         window.orderFrontRegardless()
     }
 
     func insert(_ text: String) {
-        let application = targetApplication
-        targetApplication = nil
-        application?.activate(options: [.activateIgnoringOtherApps])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        guard
+            let application = targetApplication,
+            !application.isTerminated,
+            let window = NSApp.windows.first
+        else {
+            return
+        }
+        window.orderOut(nil)
+        application.activate(options: [.activateIgnoringOtherApps])
+        waitForTargetApplication(
+            application,
+            text: text,
+            window: window,
+            deadline: Date().addingTimeInterval(0.75)
+        )
+    }
+
+    private func waitForTargetApplication(
+        _ application: NSRunningApplication,
+        text: String,
+        window: NSWindow,
+        deadline: Date
+    ) {
+        let frontmostApplication = NSWorkspace.shared.frontmostApplication
+        if frontmostApplication?.processIdentifier == application.processIdentifier {
             TextInsertionService().insert(text)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                window.orderFrontRegardless()
+            }
+            return
+        }
+
+        guard Date() < deadline else {
+            window.orderFrontRegardless()
+            return
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+            self?.waitForTargetApplication(
+                application,
+                text: text,
+                window: window,
+                deadline: deadline
+            )
         }
     }
 
