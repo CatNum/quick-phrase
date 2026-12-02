@@ -28,6 +28,35 @@ swift run
 swift test
 ```
 
+## 生成安装包
+
+执行完整打包流程：
+
+```bash
+make package
+```
+
+生成的安装包位于：
+
+```text
+dist/QuickPhrase-0.1.0.dmg
+```
+
+也可以分别执行：
+
+```bash
+make test
+make verify
+make app
+make dmg
+```
+
+默认使用本机临时签名。正式分发时，可以传入 Apple Developer 签名身份：
+
+```bash
+make package SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+```
+
 首次使用“插入当前光标”时，需要在“系统设置 -> 隐私与安全性 -> 辅助功能”中允许应用控制其他应用。
 
 快捷语句保存在：
