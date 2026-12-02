@@ -17,14 +17,35 @@ struct QuickPhraseApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    static private(set) weak var shared: AppDelegate?
+
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
+    private var visibleWindowObserver: NSObjectProtocol?
+    private var targetApplication: NSRunningApplication?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.shared = self
+        visibleWindowObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("NSWindowDidBecomeVisibleNotification"),
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let window = notification.object as? NSWindow else {
+                return
+            }
+            Task { @MainActor [weak self] in
+                self?.configure(window: window)
+            }
+        }
+        NSApp.windows.forEach(configure(window:))
         registerGlobalShortcut()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let visibleWindowObserver {
+            NotificationCenter.default.removeObserver(visibleWindowObserver)
+        }
         if let hotKeyRef {
             UnregisterEventHotKey(hotKeyRef)
         }
@@ -34,8 +55,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     fileprivate func showMainWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        NSApp.windows.first?.makeKeyAndOrderFront(nil)
+        guard let window = NSApp.windows.first else {
+            return
+        }
+        if window.isVisible {
+            window.orderOut(nil)
+            return
+        }
+        if let activeApplication = NSWorkspace.shared.frontmostApplication,
+           activeApplication != NSRunningApplication.current {
+            targetApplication = activeApplication
+        }
+        UserDefaults.standard.set(true, forKey: "compactMode")
+        configure(window: window)
+        window.orderFrontRegardless()
+    }
+
+    func insert(_ text: String) {
+        let application = targetApplication
+        targetApplication = nil
+        application?.activate(options: [.activateIgnoringOtherApps])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            TextInsertionService().insert(text)
+        }
+    }
+
+    private func configure(window: NSWindow) {
+        window.level = .floating
+        window.collectionBehavior = [
+            .canJoinAllSpaces,
+            .fullScreenAuxiliary,
+            .moveToActiveSpace
+        ]
+        window.hidesOnDeactivate = false
+        window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.standardWindowButton(.zoomButton)?.isHidden = true
     }
 
     private func registerGlobalShortcut() {
@@ -86,11 +143,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         RegisterEventHotKey(
             UInt32(kVK_Space),
-            UInt32(cmdKey | shiftKey),
+            UInt32(controlKey | optionKey),
             hotKeyID,
             GetApplicationEventTarget(),
             0,
             &hotKeyRef
         )
+    }
+}
+
+struct WindowConfigurator: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        NSView()
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            guard let window = nsView.window else {
+                return
+            }
+            window.level = .floating
+            window.collectionBehavior = [
+                .canJoinAllSpaces,
+                .fullScreenAuxiliary,
+                .moveToActiveSpace
+            ]
+            window.hidesOnDeactivate = false
+            window.isMovableByWindowBackground = true
+        }
     }
 }

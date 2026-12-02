@@ -7,8 +7,10 @@ Quick Phrase 是一个 macOS 快捷语句输入工具，用于保存经常重复
 - 新增、编辑和删除快捷语句
 - 按名称或内容搜索
 - 本地 JSON 文件保存
-- 使用 `⌘⇧Space` 显示主窗口
+- 使用 `⌃⌥Space` 显示置顶窗口
 - 使用 `⌘⇧Return` 将当前内容插入光标位置
+- 支持 `{{变量名}}` 占位符和应用内预设变量
+- 支持完整界面与可拖动的缩小版界面
 
 ## 环境要求
 
@@ -63,4 +65,10 @@ make package SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 
 ```text
 ~/Library/Application Support/QuickPhrase/phrases.json
+```
+
+预设变量保存在：
+
+```text
+~/Library/Application Support/QuickPhrase/variables.json
 ```

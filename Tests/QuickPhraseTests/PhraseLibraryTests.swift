@@ -45,4 +45,27 @@ struct PhraseLibraryTests {
         library.delete(id: phrase.id)
         #expect(library.phrases.isEmpty)
     }
+
+    @Test
+    func placeholdersUseTheSameValueForRepeatedNames() {
+        let content = "将 {{开发分支}} 提交到远程，确认 {{开发分支}} 已同步"
+
+        #expect(PlaceholderResolver.names(in: content) == ["开发分支"])
+        #expect(
+            PlaceholderResolver.replacing(content, values: ["开发分支": "codex/ads-migration"])
+                == "将 codex/ads-migration 提交到远程，确认 codex/ads-migration 已同步"
+        )
+    }
+
+    @Test
+    func phrasesWithPlaceholdersAlwaysEnablePlaceholderSupport() {
+        let phrase = Phrase(
+            title: "提交",
+            content: "将 {{开发分支}} 提交到远程",
+            placeholdersEnabled: false
+        )
+
+        #expect(phrase.hasPlaceholders)
+        #expect(phrase.placeholdersEnabled)
+    }
 }
